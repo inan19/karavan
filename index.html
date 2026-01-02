@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Karavan Kontrol</title>
+
+<!-- MQTT -->
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+<!-- Chart -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #f2f4f8;
+  margin: 0;
+  padding: 15px;
+}
+
+h1 {
+  text-align: center;
+  margin-bottom: 15px;
+}
+
+.card {
+  background: white;
+  border-radius: 14px;
+  padding: 15px;
+  margin-bottom: 15px;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.label {
+  color: #666;
+}
+
+.value {
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* Switch */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 52px;
+  height: 28px;
+}
+
+.switch input { display: none; }
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  background-color: #ccc;
+  border-radius: 34px;
+  top: 0; left: 0; right: 0; bottom: 0;
+  transition: .4s;
+}
+
+.slider:before {
+  content: "";
+  position: absolute;
+  height: 22px;
+  width: 22px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  border-radius: 50%;
+  transition: .4s;
+}
+
+input:checked + .slider {
+  background-color: #4CAF50;
+}
+
+input:checked + .slider:before {
+  transform: translateX(24px);
+}
+</style>
+</head>
+
+<body>
+
+<h1>🚐 Karavan Kontrol</h1>
+
+<!-- SENSÖRLER -->
+<div class="card">
+  <div class="row">
+    <div>
+      <div class="label">Akü Voltajı</div>
+      <div class="value" id="aku">-- V</div>
+    </div>
+    🔋
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">Panel Voltajı</div>
+      <div class="value" id="panel">-- V</div>
+    </div>
+    ☀️
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">Sıcaklık</div>
+      <div class="value" id="sicaklik">-- °C</div>
+    </div>
+    🌡️
+  </div>
+</div>
+
+<!-- RÖLELER -->
+<div class="card">
+  <h3>Röle Kontrol</h3>
+
+  <div class="row">
+    <span>Röle 1</span>
+    <label class="switch">
+      <input type="checkbox" id="r1" onchange="toggleRelay(1)">
+      <span class="slider"></span>
+    </label>
+  </div>
+
+  <div class="row">
+    <span>Röle 2</span>
+    <label class="switch">
+      <input type="checkbox" id="r2" onchange="toggleRelay(2)">
+      <span class="slider"></span>
+    </label>
+  </div>
+</div>
+
+<!-- GRAFİK -->
+<div class="card">
+  <h3>Voltaj Geçmişi</h3>
+  <canvas id="voltajChart"></canvas>
+</div>
+
+<script>
+// 🔴 MQTT BİLGİLERİNİ DEĞİŞTİR
+const client = mqtt.connect("wss://XXXX.s1.eu.hivemq.cloud:8884/mqtt", {
+  username: "MQTT_USER",
+  password: "MQTT_PASS"
+});
+
+// Grafik
+const ctx = document.getElementById('voltajChart').getContext('2d');
+let labels = [];
+let akuData = [];
+let panelData = [];
+
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: labels,
+    datasets: [
+      { label: 'Akü (V)', data: akuData, borderWidth: 2, tension: 0.4 },
+      { label: 'Panel (V)', data: panelData, borderWidth: 2, tension: 0.4 }
+    ]
+  },
+  options: {
+    responsive: true,
+    scales: {
+      y: { beginAtZero: false }
+    }
+  }
+});
+
+client.on("connect", () => {
+  console.log("MQTT bağlandı");
+  client.subscribe("karavan/veri");
+});
+
+client.on("message", (topic, message) => {
+  const d = JSON.parse(message.toString());
+
+  document.getElementById("aku").innerText = d.aku + " V";
+  document.getElementById("panel").innerText = d.panel + " V";
+  document.getElementById("sicaklik").innerText = d.sicaklik + " °C";
+
+  document.getElementById("r1").checked = d.role1 == 1;
+  document.getElementById("r2").checked = d.role2 == 1;
+
+  const now = new Date().toLocaleTimeString();
+  labels.push(now);
+  akuData.push(d.aku);
+  panelData.push(d.panel);
+
+  if (labels.length > 20) {
+    labels.shift();
+    akuData.shift();
+    panelData.shift();
+  }
+
+  chart.update();
+});
+
+function toggleRelay(no) {
+  const val = document.getElementById("r" + no).checked ? "1" : "0";
+  client.publish(`karavan/komut/role${no}`, val);
+}
+</script>
+
+</body>
+</html>
